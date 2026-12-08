@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#fffaf7">
+    <meta name="description" content="Search Karnataka bus trips, reserve a seat, and manage your tickets.">
+    <title>Yaatra | Bus Ticket Reservation</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="#" aria-label="Yaatra bus reservation home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 40 40" fill="none">
+            <rect x="5" y="9" width="30" height="22" rx="6" fill="currentColor"/>
+            <path d="M10 15h20v7H10z" fill="#fffaf7"/>
+            <path d="M12 27h2m12 0h2" stroke="#fffaf7" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="13" cy="31" r="2" fill="#f3a528"/>
+            <circle cx="27" cy="31" r="2" fill="#f3a528"/>
+          </svg>
+        </span>
+        <span class="brand-name">yaatra<small>BUS RESERVATIONS</small></span>
+      </a>
+
+      <nav class="main-nav" role="tablist" aria-label="Reservation portal sections">
+        <button class="nav-tab is-active" id="tab-search" type="button" role="tab" aria-selected="true" aria-controls="panel-search" data-tab="search">
+          <span class="nav-icon" aria-hidden="true">⌕</span> Search &amp; book
+        </button>
+        <button class="nav-tab" id="tab-bookings" type="button" role="tab" aria-selected="false" aria-controls="panel-bookings" data-tab="bookings" tabindex="-1">
+          <span class="nav-icon" aria-hidden="true">▤</span> My bookings
+        </button>
+        <button class="nav-tab" id="tab-fleet" type="button" role="tab" aria-selected="false" aria-controls="panel-fleet" data-tab="fleet" tabindex="-1">
+          <span class="nav-icon" aria-hidden="true">♙</span> Passengers &amp; fleet
+        </button>
+        <button class="nav-tab" id="tab-queries" type="button" role="tab" aria-selected="false" aria-controls="panel-queries" data-tab="queries" tabindex="-1">
+          <span class="nav-icon" aria-hidden="true">🔒</span> Admin Analytics
+        </button>
+      </nav>
+
+      <div class="header-status"><span class="status-dot" id="api-dot"></span><span id="api-status">Connecting</span></div>
+    </header>
+
+    <main class="page-container">
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow"><span></span> KARNATAKA, MADE CLOSER</p>
+          <h1>Your next journey<br>starts <em>right here.</em></h1>
+          <p class="hero-subtitle">Easy bookings. Familiar routes. A better way to get there.</p>
+          <div class="hero-trust"><span aria-hidden="true">✓</span> KSRTC routes <i></i> Secure booking <i></i> Live seat availability</div>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <div class="sun-disc"></div>
+          <svg class="road-art" viewBox="0 0 430 230" fill="none">
+            <path d="M-5 215C93 171 103 111 195 104c73-6 69 75 131 68 42-5 59-42 109-77" stroke="#f4d8c6" stroke-width="54" stroke-linecap="round"/>
+            <path d="M-5 215C93 171 103 111 195 104c73-6 69 75 131 68 42-5 59-42 109-77" stroke="#fffaf7" stroke-width="3" stroke-linecap="round" stroke-dasharray="9 12"/>
+            <g transform="translate(165 61)">
+              <rect x="0" y="15" width="115" height="66" rx="17" fill="#c92f38"/>
+              <path d="M15 28h70v24H15z" fill="#fff2e9"/>
+              <path d="M91 29h8c10 0 16 8 16 18v5H91V29Z" fill="#ffe5d4"/>
+              <rect x="14" y="60" width="13" height="7" rx="3.5" fill="#f9aa4d"/>
+              <circle cx="27" cy="82" r="10" fill="#273446"/><circle cx="27" cy="82" r="4" fill="#fffaf7"/>
+              <circle cx="91" cy="82" r="10" fill="#273446"/><circle cx="91" cy="82" r="4" fill="#fffaf7"/>
+              <path d="M16 20h82" stroke="#f3a528" stroke-width="4" stroke-linecap="round"/>
+            </g>
+            <path d="M49 73h37m-18-18v37" stroke="#edba77" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="340" cy="49" r="4" fill="#d97842"/><circle cx="364" cy="67" r="3" fill="#d97842"/><circle cx="323" cy="87" r="2.5" fill="#d97842"/>
+          </svg>
+          <span class="art-label">GO AT YOUR OWN PACE</span>
+        </div>
+      </section>
+
+      <section class="quick-stats" aria-label="Travel overview">
+        <article class="quick-stat"><span class="stat-symbol stat-red" aria-hidden="true">↗</span><div><strong id="stat-trips">—</strong><span>Scheduled trips</span></div></article>
+        <article class="quick-stat"><span class="stat-symbol stat-gold" aria-hidden="true">◉</span><div><strong id="stat-seats">—</strong><span>Seats available</span></div></article>
+        <article class="quick-stat"><span class="stat-symbol stat-green" aria-hidden="true">▰</span><div><strong id="stat-operators">—</strong><span>Travel operators</span></div></article>
+        <div class="service-note"><span class="service-dot"></span> A smoother ride, from search to seat.</div>
+      </section>
+
+      <section class="tab-panel is-visible" id="panel-search" role="tabpanel" aria-labelledby="tab-search" data-panel="search">
+        <div class="section-title-row">
+          <div><p class="section-kicker">PLAN YOUR RIDE</p><h2>Where are you headed?</h2><p class="section-description">Search available Karnataka trips and reserve your seat.</p></div>
+          <span class="small-live"><span></span> LIVE TRIPS</span>
+        </div>
+
+        <form class="search-bar" id="search-form">
+          <label class="search-field">
+            <span class="search-field-icon" aria-hidden="true">⌖</span>
+            <span class="search-field-content"><span>FROM</span><input id="source-city" name="source" type="text" list="city-list" placeholder="Leaving from" autocomplete="off"></span>
+          </label>
+          <button class="swap-button" id="swap-cities" type="button" aria-label="Swap source and destination">⇄</button>
+          <label class="search-field">
+            <span class="search-field-icon destination-icon" aria-hidden="true">⌖</span>
+            <span class="search-field-content"><span>TO</span><input id="destination-city" name="destination" type="text" list="city-list" placeholder="Going to" autocomplete="off"></span>
+          </label>
+          <datalist id="city-list"></datalist>
+          <div class="search-actions">
+            <button class="button button-red search-submit" type="submit">Search buses <span aria-hidden="true">→</span></button>
+            <button class="button button-light show-all-trips" id="show-all-trips" type="button">Refresh / Show All <span aria-hidden="true">↻</span></button>
+          </div>
+        </form>
+
+        <div class="content-grid">
+          <section class="results-column" aria-labelledby="trip-results-title">
+            <div class="results-heading">
+              <div><h3 id="trip-results-title">Trips for your journey</h3><p id="trip-caption">Browse all scheduled departures.</p></div>
+              <span class="result-count" id="trip-count">— trips</span>
+            </div>
+            <div class="trip-list" id="trip-list" aria-live="polite">
+              <div class="loading-state">Finding your ride…</div>
+            </div>
+          </section>
+
+          <aside class="booking-card">
+            <div class="booking-card-heading">
+              <span class="booking-step">01</span>
+              <div><p class="section-kicker">READY TO ROLL?</p><h3>Book your ticket</h3></div>
+            </div>
+            <p class="booking-intro" id="selected-trip-summary">Choose a trip, enter passenger details, and select a seat.</p>
+            <p class="seat-availability" id="seat-availability" aria-live="polite">Select a trip to see remaining seats.</p>
+            <form id="book-form" class="form-stack">
+              <label class="field"><span>Full name</span><input name="full_name" type="text" maxlength="80" pattern="[A-Za-z ]{2,80}" autocomplete="name" aria-describedby="full-name-error" required><small class="field-error" id="full-name-error" hidden></small></label>
+              <label class="field"><span>Email</span><input name="email" type="email" maxlength="254" autocomplete="email" aria-describedby="email-error" required><small class="field-error" id="email-error" hidden></small></label>
+              <label class="field"><span>Phone</span><input name="phone" type="tel" inputmode="numeric" maxlength="10" pattern="[6-9][0-9]{9}" autocomplete="tel" aria-describedby="phone-error" required><small class="field-error" id="phone-error" hidden></small></label>
+              <div class="form-split">
+                <label class="field"><span>Gender</span><select name="gender" required><option value="">Select</option><option>Female</option><option>Male</option><option>Other</option><option>Prefer not to say</option></select></label>
+                <label class="field"><span>Age</span><input name="age" type="number" min="1" max="120" step="1" aria-describedby="age-error" required><small class="field-error" id="age-error" hidden></small></label>
+              </div>
+              <div class="form-split">
+                <label class="field"><span>ID proof type</span><select name="id_proof_type" required><option value="">Select</option><option>Aadhaar</option><option>PAN</option><option>Driving License</option><option>Voter ID</option></select></label>
+                <label class="field"><span>ID proof number</span><input name="id_proof_number" type="text" maxlength="20" autocomplete="off" aria-describedby="id-proof-error" required><small class="field-error" id="id-proof-error" hidden></small></label>
+              </div>
+              <label class="field"><span>Preferred seat type</span><select name="preferred_seat_type" required><option value="">Select preference</option><option>Window</option><option>Aisle</option><option>Sleeper</option></select></label>
+              <label class="field"><span>Trip</span><select name="trip_id" id="trip-select" required><option value="">Select a trip</option></select></label>
+              <div class="form-split">
+                <label class="field"><span>Seat number</span><input name="seat_number" type="text" maxlength="5" pattern="[A-Za-z0-9]{1,5}" placeholder="e.g. U1" aria-describedby="seat-number-error" required><small class="field-error" id="seat-number-error" hidden></small></label>
+                <label class="field"><span>Payment</span><select name="payment_mode" required><option value="">Select method</option><option value="UPI">UPI</option><option value="Card">Credit / Debit Card</option><option value="Net Banking">NetBanking</option></select></label>
+              </div>
+              <button class="button button-red button-wide" id="book-submit" type="submit" disabled>Continue to payment <span aria-hidden="true">→</span></button>
+            </form>
+            <div class="inline-message" id="book-message" role="status" aria-live="polite" hidden></div>
+            <div class="secure-note"><span aria-hidden="true">◇</span> Seat availability is confirmed when you book.</div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="panel-bookings" role="tabpanel" aria-labelledby="tab-bookings" data-panel="bookings" hidden>
+        <div class="section-title-row">
+          <div><p class="section-kicker">YOUR TRAVEL PLANS</p><h2>My bookings</h2><p class="section-description">View ticket and payment details or cancel a confirmed reservation.</p></div>
+          <button class="button button-light" id="refresh-bookings" type="button">Refresh bookings <span aria-hidden="true">↻</span></button>
+        </div>
+        <div class="content-panel">
+          <div class="panel-heading"><div><h3>Ticket list</h3><p>Cancellations update trip availability automatically.</p></div><span class="result-count" id="booking-count">— tickets</span></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>PASSENGER</th><th>JOURNEY</th><th>DEPARTURE</th><th>SEAT</th><th>FARE</th><th>PAYMENT</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
+              <tbody id="booking-table"><tr><td class="table-state" colspan="8">Loading bookings…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="inline-message table-message" id="booking-action-message" role="status" aria-live="polite" hidden></div>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="panel-fleet" role="tabpanel" aria-labelledby="tab-fleet" data-panel="fleet" hidden>
+        <div class="section-title-row">
+          <div><p class="section-kicker">THE PEOPLE &amp; THE FLEET</p><h2>Passengers &amp; fleet</h2><p class="section-description">Passenger profile details, buses, and drivers connected to scheduled trips.</p></div>
+          <span class="small-live"><span></span> DATABASE OVERVIEW</span>
+        </div>
+        <div class="fleet-section">
+          <div class="subsection-heading"><div><h3>Passengers</h3><p>Profile ID details are masked for privacy.</p></div><span class="result-count" id="passenger-count">— passengers</span></div>
+          <div class="passenger-grid" id="passenger-grid"><div class="loading-state">Loading passengers…</div></div>
+        </div>
+        <div class="fleet-columns">
+          <section class="content-panel fleet-panel">
+            <div class="panel-heading"><div><p class="section-kicker">ON THE ROAD</p><h3>Our buses</h3></div><span class="result-count" id="bus-count">—</span></div>
+            <div class="table-wrap">
+              <table class="data-table compact-table">
+                <thead><tr><th>BUS</th><th>OPERATOR</th><th>TYPE</th><th>SEATS</th></tr></thead>
+                <tbody id="bus-table"><tr><td class="table-state" colspan="4">Loading buses…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="content-panel fleet-panel">
+            <div class="panel-heading"><div><p class="section-kicker">MEET THE CREW</p><h3>Drivers</h3></div><span class="result-count" id="driver-count">—</span></div>
+            <div class="table-wrap">
+              <table class="data-table compact-table">
+                <thead><tr><th>DRIVER</th><th>PHONE</th><th>ASSIGNED TRIPS</th></tr></thead>
+                <tbody id="driver-table"><tr><td class="table-state" colspan="3">Loading drivers…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="panel-queries" role="tabpanel" aria-labelledby="tab-queries" data-panel="queries" hidden>
+        <div class="admin-gate" id="admin-login-gate">
+          <div class="admin-gate-card">
+            <span class="admin-lock" aria-hidden="true">▣</span>
+            <p class="section-kicker">RESTRICTED WORKSPACE</p>
+            <h2>Admin Analytics</h2>
+            <p>Enter the administrator password to unlock the eight read-only rubric queries.</p>
+            <form id="admin-login-form" class="admin-login-form">
+              <label class="field" for="admin-password"><span>Admin password</span><input id="admin-password" type="password" autocomplete="current-password" required></label>
+              <button class="button button-red button-wide" id="admin-login-submit" type="submit">Unlock analytics</button>
+            </form>
+            <div class="inline-message" id="admin-login-message" role="status" aria-live="polite" hidden></div>
+          </div>
+        </div>
+        <div id="admin-query-content" hidden>
+          <div class="section-title-row">
+            <div><p class="section-kicker">DATABASE WORKBENCH</p><h2>Admin Analytics</h2><p class="section-description">Run any of the eight read-only reservation queries and inspect live results.</p></div>
+            <div class="admin-tools"><span class="query-total">08 QUERIES</span><button class="button button-light" id="admin-logout" type="button">Lock analytics</button></div>
+          </div>
+          <div class="query-layout">
+            <section class="content-panel query-picker">
+              <label class="field"><span>Select a query</span><select id="query-select"></select></label>
+              <p class="query-summary" id="query-summary"></p>
+              <button class="button button-red button-wide" id="run-query" type="button">Run query <span aria-hidden="true">▶</span></button>
+              <p class="query-hint" id="query-hint"></p>
+            </section>
+            <section class="sql-window" aria-label="Selected SQL statement">
+              <div class="sql-window-bar"><div class="window-dots" aria-hidden="true"><i></i><i></i><i></i></div><span>BUS_RESERVATION_DB / SQL</span><span class="read-only">READ ONLY</span></div>
+              <pre><code id="query-sql"></code></pre>
+            </section>
+          </div>
+          <section class="content-panel query-result-panel">
+            <div class="panel-heading"><div><h3 id="query-result-title">Query results</h3><p id="query-result-caption">Choose a query and run it to see the latest rows.</p></div><span class="result-count" id="query-result-count">— rows</span></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead id="query-head"></thead>
+                <tbody id="query-body"><tr><td class="table-state">Query results will appear here.</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <footer class="site-footer"><span>Yaatra <i>·</i> Journeys, made simple.</span><span>Powered by <strong>bus_reservation_db</strong></span></footer>
+    </main>
+    <div class="global-toast" id="global-toast" role="status" aria-live="polite" hidden></div>
+    <dialog class="payment-modal" id="payment-modal" aria-labelledby="payment-title" aria-describedby="payment-demo-note">
+      <div class="payment-modal-card">
+        <header class="payment-modal-header">
+          <div class="upi-brand-mark" aria-hidden="true">Y</div>
+          <div class="upi-brand-copy"><strong id="payment-title">Yaatra Secure Payment Gateway</strong><span>DEMO CHECKOUT</span></div>
+          <span class="demo-chip">SIMULATED PAYMENT</span>
+          <button class="upi-close" id="payment-close" type="button" aria-label="Close payment gateway">×</button>
+        </header>
+        <div class="payment-modal-content">
+          <section class="upi-order-card" aria-label="Booking payment details">
+            <p class="section-kicker">PAYING TO</p>
+            <strong class="upi-merchant">Yaatra Bus Reservations — KSRTC / RedBus Partner</strong>
+            <div class="upi-amount" id="payment-amount">₹0.00</div>
+            <div class="upi-order-details">
+              <div><span>Passenger</span><strong id="payment-passenger">—</strong></div>
+              <div><span>Route</span><strong id="payment-route">—</strong></div>
+              <div><span>Seat</span><strong id="payment-seat">—</strong></div>
+              <div><span>Remaining capacity</span><strong id="payment-capacity">—</strong></div>
+            </div>
+          </section>
+          <section class="payment-checkout">
+            <div class="payment-method-switch" role="tablist" aria-label="Payment method">
+              <button id="method-upi" type="button" role="tab" aria-selected="true" aria-controls="method-panel-upi">UPI</button>
+              <button id="method-card" type="button" role="tab" aria-selected="false" aria-controls="method-panel-card" tabindex="-1">Credit / Debit Card</button>
+              <button id="method-bank" type="button" role="tab" aria-selected="false" aria-controls="method-panel-bank" tabindex="-1">NetBanking</button>
+            </div>
+            <div class="payment-method-panel" id="method-panel-upi" role="tabpanel" aria-labelledby="method-upi">
+              <div class="payment-upi-layout">
+                <div class="upi-qr-frame">
+                  <img id="payment-qr-image" alt="Demo UPI QR code" hidden>
+                  <span id="payment-qr-loading" class="upi-qr-loading">Preparing QR code…</span>
+                </div>
+                <div>
+                  <label class="field" for="payment-upi-id"><span>UPI ID</span><input id="payment-upi-id" type="text" inputmode="email" autocomplete="off" placeholder="name@okicici"></label>
+                  <p class="payment-help">Accepted demo suffixes: @okicici, @ybl, @oksbi. The QR can launch an external payment app—do not scan with real funds.</p>
+                  <code class="upi-uri" id="payment-upi-uri"></code>
+                </div>
+              </div>
+            </div>
+            <div class="payment-method-panel" id="method-panel-card" role="tabpanel" aria-labelledby="method-card" hidden>
+              <div class="card-fields">
+                <label class="field"><span>Card number</span><input id="card-number" type="text" inputmode="numeric" autocomplete="off" maxlength="23" placeholder="4242 4242 4242 4242"></label>
+                <div class="form-split">
+                  <label class="field"><span>Expiry (MM/YY)</span><input id="card-expiry" type="text" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="MM/YY"></label>
+                  <label class="field"><span>CVV</span><input id="card-cvv" type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="•••"></label>
+                </div>
+                <label class="field"><span>Cardholder name</span><input id="cardholder-name" type="text" autocomplete="off" maxlength="120"></label>
+              </div>
+              <p class="payment-help">Use test data only. Card details stay in this browser and are never sent to the server.</p>
+            </div>
+            <div class="payment-method-panel" id="method-panel-bank" role="tabpanel" aria-labelledby="method-bank" hidden>
+              <label class="field" for="bank-select"><span>Select your bank</span><select id="bank-select"><option value="">Choose a bank</option><option>SBI</option><option>HDFC</option><option>ICICI</option><option>Axis</option><option>Canara Bank</option></select></label>
+              <div class="bank-confirmation">
+                <p id="bank-status">Choose a bank, then authorize the simulated bank login.</p>
+                <button class="button button-light" id="bank-authorize" type="button">Authorize demo bank session</button>
+              </div>
+              <p class="payment-help">Demo only: no bank credentials are requested or transmitted.</p>
+            </div>
+            <div class="upi-countdown-row"><span>PAYMENT SESSION EXPIRES IN</span><strong id="payment-countdown">03:00</strong></div>
+            <ol class="upi-steps" aria-label="Payment status">
+              <li class="is-complete" id="payment-step-1"><span>1</span><div><strong>Initiating Payment</strong><small>Request created</small></div></li>
+              <li class="is-current" id="payment-step-2"><span>2</span><div><strong>Processing Payment</strong><small>Awaiting approval</small></div></li>
+              <li id="payment-step-3"><span>3</span><div><strong>Payment Complete</strong><small>Awaiting confirmation</small></div></li>
+            </ol>
+            <div class="upi-status-message" id="payment-status" role="status" aria-live="polite" hidden></div>
+            <section class="upi-receipt" id="payment-receipt" aria-live="polite" hidden>
+              <span class="upi-receipt-check" aria-hidden="true">✓</span>
+              <div><strong>Payment approved</strong><span>Reservation confirmed · Demo receipt</span></div>
+              <div class="upi-utr-row"><span>Transaction / UTR reference</span><strong id="payment-reference">—</strong></div>
+            </section>
+            <p class="upi-demo-note" id="payment-demo-note">Simulation only—not a real payment gateway. Never enter real card details or use real funds. Completing the demo creates a confirmed reservation and payment record.</p>
+            <div class="upi-actions" id="payment-actions">
+              <button class="button button-red button-wide" id="payment-complete" type="button">Verify &amp; Pay</button>
+              <button class="upi-cancel" id="payment-cancel" type="button">Cancel / Fail Payment</button>
+            </div>
+            <button class="button button-red button-wide upi-done" id="payment-done" type="button" hidden>Done</button>
+          </section>
+        </div>
+      </div>
+    </dialog>
+  </body>
+</html>
