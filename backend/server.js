@@ -7,7 +7,7 @@ const QRCode = require('qrcode');
 const pool = require('./db');
 
 const app = express();
-const frontendPath = path.join(__dirname, '..', 'frontend');
+const publicPath = path.join(__dirname, 'public');
 const paymentModes = new Set(['UPI', 'Card', 'Net Banking']);
 const genders = new Set(['Female', 'Male', 'Other', 'Prefer not to say']);
 const idProofTypes = new Set(['Aadhaar', 'PAN', 'Driving License', 'Voter ID']);
@@ -730,7 +730,14 @@ app.post('/api/admin/queries/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-app.use(express.static(frontendPath));
+app.use(express.static(publicPath));
+
+app.get('*', (req, res, next) => {
+  if (req.path === '/api' || req.path.startsWith('/api/')) {
+    return next();
+  }
+  res.sendFile(path.join(publicPath, 'index.html'));
+});
 
 app.use((err, req, res, next) => {
   if (res.headersSent) {
@@ -755,17 +762,20 @@ app.use((err, req, res, next) => {
 
 async function startServer() {
   const port = Number(process.env.PORT || 3000);
-  const server = app.listen(port, () => {
-    console.log(`Bus reservation API listening on http://localhost:${port}`);
-  });
-
-  server.on('error', (err) => {
-    console.error(`[http] Unable to listen on port ${port}: ${err.message}`);
-    process.exitCode = 1;
-    pool.end().catch((poolError) => {
-      logDatabaseError('Unable to close the connection pool', poolError);
+  let server;
+  if (!process.env.VERCEL) {
+    server = app.listen(port, () => {
+      console.log(`Bus reservation API listening on http://localhost:${port}`);
     });
-  });
+
+    server.on('error', (err) => {
+      console.error(`[http] Unable to listen on port ${port}: ${err.message}`);
+      process.exitCode = 1;
+      pool.end().catch((poolError) => {
+        logDatabaseError('Unable to close the connection pool', poolError);
+      });
+    });
+  }
 
   try {
     const connection = await pool.getConnection();
@@ -781,9 +791,7 @@ async function startServer() {
   return server;
 }
 
-if (process.env.VERCEL) {
-  module.exports = app;
-} else if (require.main === module) {
+if (!process.env.VERCEL && require.main === module) {
   startServer().catch(async (err) => {
     console.error('Unable to start the bus reservation API:', err.message);
     await pool.end();
