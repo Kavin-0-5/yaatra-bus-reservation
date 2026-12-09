@@ -1,7 +1,8 @@
 # Yaatra Bus Ticket Reservation System
 
 A local bus reservation demo built with MySQL 8, Node.js/Express, and a
-vanilla HTML/CSS/JavaScript frontend. The database is named
+vanilla HTML/CSS/JavaScript frontend. It can also use TiDB Cloud with its
+MySQL-compatible connection protocol. The database is named
 `bus_reservation_db`.
 
 ## Requirements
@@ -19,6 +20,10 @@ database/
   03_seed_data.sql
   04_queries.sql
 backend/
+  public/
+    index.html
+    styles.css
+    app.js
   .env.example
   db.js
   server.js
@@ -35,14 +40,24 @@ vercel.json
 
 ## Database setup
 
-Run the four SQL scripts in numerical order using MySQL Workbench or a MySQL
-client connected as a user allowed to create databases and tables:
+For a fresh local MySQL database, run the schema and seed scripts using MySQL
+Workbench or a MySQL client connected as a user allowed to create databases
+and tables:
 
 1. `database/01_schema.sql`
-2. `database/02_triggers_procedures.sql`
-3. `database/03_seed_data.sql`
-4. `database/04_queries.sql` (optional; this is the query reference and
+2. `database/03_seed_data.sql`
+3. `database/04_queries.sql` (optional; this is the query reference and
    demonstration script)
+
+Do not run `database/02_triggers_procedures.sql` with the current API. TiDB
+Cloud does not support stored procedures or triggers, and the API now performs
+booking, cancellation, deletion, and seat-count changes in transactions.
+Installing those triggers in MySQL would apply the seat-count changes twice.
+The file is retained as a legacy MySQL reference.
+If an existing MySQL database already has those triggers, drop
+`trg_before_booking_check`, `trg_after_booking_insert`,
+`trg_after_booking_cancel`, and `trg_after_booking_delete` before using the
+current API.
 
 **Warning:** `01_schema.sql` starts with `DROP DATABASE IF EXISTS
 bus_reservation_db`. Running it deletes and recreates the database, including
@@ -52,14 +67,12 @@ For example, from **Command Prompt (`cmd.exe`)** at the project root:
 
 ```bat
 mysql -u root -p < database\01_schema.sql
-mysql -u root -p < database\02_triggers_procedures.sql
 mysql -u root -p < database\03_seed_data.sql
 ```
 
 The client prompts for the MySQL password; do not put it in a command or this
-README. In MySQL Workbench, open each script and execute it in the same order.
-The trigger and procedure script uses `DELIMITER //`, so execute it as a
-script rather than sending its individual statements one at a time.
+README. In MySQL Workbench, open and execute the schema and seed scripts in
+that order.
 
 The development seed clears all eight tables, then populates **only 4 buses,
 4 drivers, 4 routes, and 4 future trips**. `Passenger`, `Passenger_Profile`,
@@ -67,13 +80,11 @@ The development seed clears all eight tables, then populates **only 4 buses,
 `available_seats = Bus.total_seats`. Rerunning the seed resets all demo
 bookings and passengers, so never run it against data that must be retained.
 
-Check the setup in MySQL:
+Check the setup in MySQL or TiDB:
 
 ```sql
 USE bus_reservation_db;
 SHOW TABLES;
-SHOW TRIGGERS;
-SHOW PROCEDURE STATUS WHERE Db = 'bus_reservation_db';
 SELECT booking_status, COUNT(*) AS booking_count
 FROM Booking
 GROUP BY booking_status;
@@ -100,31 +111,20 @@ values.
 `seat_number` while the booking is `Confirmed` and becomes `NULL` when
 cancelled. Do not include it in inserts or API request bodies.
 
-### Triggers and procedures
+### Booking transactions
 
-`database/02_triggers_procedures.sql` defines:
-
-- `trg_before_booking_check`: locks the trip, checks both
-  `Trip.available_seats` and the confirmed-booking count against bus capacity,
-  then rejects sold-out or duplicate-seat requests with `SIGNAL SQLSTATE
-  '45000'`.
-- `trg_after_booking_insert`: decrements `Trip.available_seats` for a new
-  confirmed booking without allowing it below zero.
-- `trg_after_booking_cancel` and `trg_after_booking_delete`: restore one seat
-  for a confirmed booking cancellation or deletion, capped at `Bus.total_seats`.
-- `Book_Bus_Ticket(...)`: transactionally finds or creates a passenger by
-  email, inserts or updates that passenger's one-to-one profile, reserves the
-  seat, and records the completed payment and transaction reference.
-- `Cancel_Bus_Ticket(p_booking_id)`: transactionally cancels the booking and
-  marks its payment refunded.
-
-The API maps trigger errors with SQLSTATE `45000` to HTTP 400 JSON in the form
-`{ "error": "..." }`.
+The API does not depend on stored procedures or triggers. Booking creation
+locks the trip, checks seat availability, creates or updates the passenger
+profile, inserts the booking and payment, and decrements `Trip.available_seats`
+in one transaction. Cancellation marks the booking and payment as cancelled
+and refunded, then restores a seat; deletion removes the payment and booking
+and restores the seat when the booking was confirmed. These operations are
+implemented in `backend/server.js` for TiDB Cloud compatibility.
 
 The unified UPI, card, and NetBanking checkout is a **simulation**, not a
 payment processor. Seat capacity and the requested seat are checked through
-`GET /api/trips/:tripId/validate-seat` before opening the modal; the database
-trigger checks again inside the booking transaction. Card data stays in the
+`GET /api/trips/:tripId/validate-seat` before opening the modal; the booking
+transaction checks again before inserting. Card data stays in the
 browser and is never sent to Express; the bank flow collects no credentials.
 Completing the demo creates a confirmed reservation and completed payment.
 The QR is a UPI intent preview and may launch an external payment app—do not
@@ -151,46 +151,47 @@ Configuration keys:
 | Key | Purpose | Default |
 |---|---|---|
 | `PORT` | Express listening port | `3000` |
-| `DB_HOST` | MySQL host | `localhost` |
-| `DB_PORT` | MySQL port | `3306` |
-| `DB_USER` | MySQL user | `root` |
-| `DB_PASSWORD` | MySQL password | Empty if omitted; set it in `.env` |
-| `DB_NAME` | Database used by the pool | `bus_reservation_db` |
+| `DB_HOST` | MySQL or TiDB Cloud host | `localhost` in `.env.example` |
+| `DB_PORT` | MySQL-compatible port | `3306` in `.env.example` |
+| `DB_USER` | Database user | `root` in `.env.example` |
+| `DB_PASSWORD` | Database password | Set it in `.env` |
+| `DB_NAME` | Database used by the pool | `bus_reservation_db` in `.env.example` |
 | `DB_SSL` | Enable verified TLS for MySQL connections | `false` locally; set `true` for TLS-enabled hosted databases |
 | `ADMIN_PASSWORD` | Password for the Admin Analytics login | `admin123` in the local `.env`; replace before deployment |
 | `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` | MySQL authentication option for local development | `true` in the example; accepted only for loopback hosts |
 
-When startup succeeds, the terminal reports the HTTP URL and a MySQL
-connection message. A MySQL connection error is logged explicitly; the HTTP
-server can remain available while MySQL is unavailable, but database-backed
-requests will not succeed until the connection is fixed.
+When startup succeeds, the terminal reports the HTTP URL and a database
+connection message. A database connection error is logged explicitly; the
+HTTP server can remain available while the database is unavailable, but
+database-backed requests will not succeed until the connection is fixed.
 
 Open the application at **http://localhost:3000**. Express serves the files in
-`frontend/` and the API from the same origin. The frontend derives its API
-origin from the page URL, so using `localhost` versus `127.0.0.1` does not
+`backend/public/` and the API from the same origin. The frontend derives its
+API origin from the page URL, so using `localhost` versus `127.0.0.1` does not
 cause a cross-origin request.
 
 ## Vercel deployment
 
-The root `vercel.json` builds `backend/server.js` as a Node.js function,
-routes `/api/*` requests to it, and serves the copied assets from `public/`.
-The original `frontend/` directory remains the source for local development;
-copy its HTML, CSS, and JavaScript files into `public/` whenever the frontend
-changes.
+In Vercel, set the project root directory to `backend`. The
+`backend/vercel.json` routes `/api/*` to `server.js` and serves static files
+from `backend/public/`. The original `frontend/` directory remains the source
+for local development; copy its HTML, CSS, JavaScript, and assets into
+`backend/public/` whenever the frontend changes. A root-level `vercel.json`
+is also retained for deployments that use the repository root as the project
+root.
 
-Import `Kavin-0-5/yaatra-bus-reservation` into Vercel with the repository root
-as the project root. Add these environment variables in the Vercel project
+Import `Kavin-0-5/yaatra-bus-reservation` into Vercel and set the project root
+directory to `backend`. Add these environment variables in the Vercel project
 settings:
 
 - `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME=bus_reservation_db`
 - `DB_SSL=true` when the hosted MySQL provider requires TLS
 - `ADMIN_PASSWORD` set to a strong, unique value
 
-The database must be reachable from Vercel's serverless runtime and accept its
-network connections. Do not enable `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` for a
+The TiDB Cloud database must be reachable from Vercel's serverless runtime.
+Set `DB_SSL=true` and do not enable `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` for the
 remote database. Vercel sets `VERCEL` for deployed functions; the backend
-exports its Express app in that environment and continues to call `app.listen`
-when started locally.
+exports its Express app there and only calls `app.listen` when started locally.
 
 ## API reference
 
@@ -206,10 +207,10 @@ contract.
 | `GET /api/trips?source=...&destination=...` | Optional city filters; either can be used alone | Rows with `trip_id`, departure/arrival, `fare`, `available_seats`, bus details, route details, and driver name/phone |
 | `GET /api/passengers` | None | Passenger details and the joined profile fields; identity proof values are masked |
 | `GET /api/bookings` | None | Booking, passenger, trip, bus, route, and payment details; includes `passenger_name`, `payment_amount`, `payment_status`, and `transaction_reference` |
-| `DELETE /api/bookings/:bookingId` | Positive integer booking ID in the path | Deletes the payment and booking in one transaction; the delete trigger restores a seat for a confirmed booking |
+| `DELETE /api/bookings/:bookingId` | Positive integer booking ID in the path | Deletes the payment and booking in one transaction; restores a seat for a confirmed booking |
 | `GET /api/trips/:tripId/validate-seat?seat=...` | Positive trip ID and a seat value | Seat status and capacity fields, including `remaining_capacity`, `seat_available`, and `available` |
 | `GET /api/upi/qr/:tripId` | Positive trip ID in the path | Demo QR data `{ "uri": "...", "amount": "...", "svg": "..." }`, with amount read from `Trip.fare` |
-| `POST /api/book` | JSON: passenger `full_name`, `email`, `phone`, `gender`, `age`, `id_proof_type`, `id_proof_number`, `preferred_seat_type`; plus `trip_id`, `seat_number`, `payment_mode` | HTTP 201 with a server-generated `transaction_reference`; procedure creates/matches the passenger, profile, booking, and payment atomically; SQLSTATE `45000` errors return HTTP 400 |
+| `POST /api/book` | JSON: passenger `full_name`, `email`, `phone`, `gender`, `age`, `id_proof_type`, `id_proof_number`, `preferred_seat_type`; plus `trip_id`, `seat_number`, `payment_mode` | HTTP 201 with a server-generated `transaction_reference`; creates/matches the passenger, profile, booking, payment, and trip seat update atomically |
 | `POST /api/cancel/:bookingId` | Positive integer booking ID in the path | `{ "message": "Bus ticket cancelled and payment refunded" }` |
 | `POST /api/admin/login` | JSON `{ "password": "..." }` | Short-lived bearer token on success; incorrect passwords return HTTP 401 |
 | `POST /api/admin/queries/:id` | Admin bearer token; ID `1` through `8`; optional JSON `source` and `destination` for query 1 | `{ "rows": [...], "sql": "..." }`; requires Admin Analytics login |
@@ -259,10 +260,9 @@ the live rows are not expected to remain identical to the seed script.
    `Passenger_Profile`, `Trip`, `Booking`, and `Payment`. Point out the
    foreign keys, one-to-one unique keys, `CHECK` constraints, and generated
    `active_seat_number`.
-2. **Show the database logic.** Run `SHOW TRIGGERS;` and
-   `SHOW PROCEDURE STATUS WHERE Db = 'bus_reservation_db';`. Explain that
-   availability is maintained by booking/cancellation triggers and that the
-   procedures wrap related booking/payment changes in transactions.
+2. **Show the database logic.** Explain that the Express API uses parameterized
+   SQL in transactions to maintain booking/payment records and trip seat
+   availability; TiDB Cloud does not need stored procedures or triggers.
 3. **Start the app.** In the backend terminal, run `npm start`, then open
    `http://localhost:3000`. The Passenger list and My bookings should start
    empty; four fleet trips are available.
@@ -278,18 +278,18 @@ the live rows are not expected to remain identical to the seed script.
    card details, use real funds, or scan the demo QR with a real payment app.
    Cancel to demonstrate that no passenger, booking, or payment rows are
    written.
-7. **Complete a demo payment.** Complete the payment to call `POST /api/book`
-   and `Book_Bus_Ticket`. The procedure creates or matches the passenger and
-   profile, confirms the booking, decrements trip capacity, and records the
-   completed payment in one transaction. Verify that My bookings and the
-   Passenger list update without a page reload.
-8. **Show trigger rejection.** Attempt to reserve the same trip and seat again.
-   The database rejects the duplicate with SQLSTATE `45000`; the API returns
-   HTTP 400 and no second booking is created. If available, use another seat
-   until capacity is reached to demonstrate the sold-out guard.
-9. **Cancel and verify.** Cancel the ticket from My bookings. The procedure
-   marks it cancelled, the trigger restores a seat, and the payment becomes
-   refunded. Verify in Workbench:
+7. **Complete a demo payment.** Complete the payment to call `POST /api/book`.
+   The API creates or matches the passenger and profile, confirms the booking,
+   decrements trip capacity, and records the completed payment in one
+   transaction. Verify that My bookings and the Passenger list update without
+   a page reload.
+8. **Show duplicate-seat rejection.** Attempt to reserve the same trip and
+   seat again. The API returns HTTP 400 and no second booking is created. If
+   available, use another seat until capacity is reached to demonstrate the
+   sold-out guard.
+9. **Cancel and verify.** Cancel the ticket from My bookings. The API marks it
+   cancelled, restores one seat, and marks the payment refunded. Verify in
+   Workbench:
 
    ```sql
    SELECT trip_id, available_seats FROM Trip WHERE trip_id = 1;

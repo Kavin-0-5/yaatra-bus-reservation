@@ -291,8 +291,25 @@ app.delete('/api/bookings/:bookingId', async (req, res, next) => {
     await connection.beginTransaction();
     transactionStarted = true;
 
+    const [bookingTrip] = await connection.execute(
+      'SELECT trip_id FROM Booking WHERE booking_id = ?',
+      [bookingId]
+    );
+    if (!bookingTrip.length) {
+      await connection.rollback();
+      transactionStarted = false;
+      return res.status(404).json({ error: 'Booking not found' });
+    }
+
+    const [trips] = await connection.execute(`
+      SELECT trip.trip_id, trip.available_seats, bus.total_seats
+      FROM Trip AS trip
+      JOIN Bus AS bus ON bus.bus_id = trip.bus_id
+      WHERE trip.trip_id = ?
+      FOR UPDATE
+    `, [bookingTrip[0].trip_id]);
     const [bookings] = await connection.execute(
-      'SELECT booking_id FROM Booking WHERE booking_id = ? FOR UPDATE',
+      'SELECT booking_id, booking_status FROM Booking WHERE booking_id = ? FOR UPDATE',
       [bookingId]
     );
     if (!bookings.length) {
@@ -308,6 +325,13 @@ app.delete('/api/bookings/:bookingId', async (req, res, next) => {
     );
     if (result.affectedRows !== 1) {
       throw new Error('Booking could not be deleted');
+    }
+
+    if (bookings[0].booking_status === 'Confirmed') {
+      await connection.execute(
+        'UPDATE Trip SET available_seats = LEAST(?, available_seats + 1) WHERE trip_id = ?',
+        [trips[0].total_seats, trips[0].trip_id]
+      );
     }
 
     await connection.commit();
@@ -396,44 +420,122 @@ app.post('/api/book', async (req, res, next) => {
   }
 
   const transactionReference = `YTR-${randomBytes(8).toString('hex').toUpperCase()}`;
+  let connection;
+  let transactionStarted = false;
   try {
-    const [trips] = await pool.execute(
-      'SELECT available_seats FROM Trip WHERE trip_id = ?',
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    transactionStarted = true;
+
+    const [trips] = await connection.execute(
+      'SELECT fare, available_seats FROM Trip WHERE trip_id = ? FOR UPDATE',
       [tripId]
     );
     if (!trips.length) {
+      await connection.rollback();
+      transactionStarted = false;
       return res.status(404).json({ error: 'Trip not found' });
     }
     if (Number(trips[0].available_seats) <= 0) {
+      await connection.rollback();
+      transactionStarted = false;
       return res.status(400).json({ error: 'No seats are available' });
     }
 
-    await pool.query(
-      'CALL Book_Bus_Ticket(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [
-        fullName,
-        email,
-        phone,
-        gender,
-        age,
-        idProofType,
-        idProofNumber,
-        preferredSeatType,
-        tripId,
-        seatNumber,
-        paymentMode,
-        transactionReference
-      ]
+    const [occupiedSeats] = await connection.execute(
+      `SELECT booking_id
+       FROM Booking
+       WHERE trip_id = ? AND seat_number = ? AND booking_status = 'Confirmed'
+       FOR UPDATE`,
+      [tripId, seatNumber]
     );
+    if (occupiedSeats.length) {
+      await connection.rollback();
+      transactionStarted = false;
+      return res.status(400).json({ error: 'Seat is already booked on this trip' });
+    }
+
+    const [passengerResult] = await connection.execute(`
+      INSERT INTO Passenger (full_name, email, phone, gender, age)
+      VALUES (?, LOWER(TRIM(?)), ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        passenger_id = LAST_INSERT_ID(passenger_id),
+        full_name = VALUES(full_name),
+        phone = VALUES(phone),
+        gender = VALUES(gender),
+        age = VALUES(age)
+    `, [fullName, email, phone, gender, age]);
+    const passengerId = passengerResult.insertId;
+
+    await connection.execute(`
+      INSERT INTO Passenger_Profile (
+        passenger_id,
+        id_proof_type,
+        id_proof_number,
+        emergency_contact,
+        preferred_seat_type
+      )
+      VALUES (?, ?, ?, NULL, ?)
+      ON DUPLICATE KEY UPDATE
+        id_proof_type = VALUES(id_proof_type),
+        id_proof_number = VALUES(id_proof_number),
+        preferred_seat_type = VALUES(preferred_seat_type)
+    `, [passengerId, idProofType, idProofNumber, preferredSeatType]);
+
+    const [bookingResult] = await connection.execute(`
+      INSERT INTO Booking (
+        passenger_id,
+        trip_id,
+        seat_number,
+        booking_date,
+        booking_status
+      )
+      VALUES (?, ?, ?, CURRENT_TIMESTAMP, 'Confirmed')
+    `, [passengerId, tripId, seatNumber]);
+
+    await connection.execute(`
+      INSERT INTO Payment (
+        booking_id,
+        amount,
+        payment_mode,
+        transaction_reference,
+        payment_status,
+        paid_at
+      )
+      VALUES (?, ?, ?, ?, 'Completed', CURRENT_TIMESTAMP)
+    `, [bookingResult.insertId, trips[0].fare, paymentMode, transactionReference]);
+
+    const [tripUpdate] = await connection.execute(
+      'UPDATE Trip SET available_seats = available_seats - 1 WHERE trip_id = ? AND available_seats > 0',
+      [tripId]
+    );
+    if (tripUpdate.affectedRows !== 1) {
+      throw new Error('Trip seat availability could not be updated');
+    }
+
+    await connection.commit();
+    transactionStarted = false;
     res.status(201).json({
       message: 'Bus ticket booked successfully',
       transaction_reference: transactionReference
     });
   } catch (err) {
+    if (transactionStarted) {
+      try {
+        await connection.rollback();
+      } catch (rollbackError) {
+        console.error('Unable to rollback booking creation:', rollbackError.message);
+      }
+    }
     if (err.sqlState === '45000') {
       return res.status(400).json({ error: err.message });
     }
+    if (err.code === 'ER_DUP_ENTRY' && err.message.includes('uq_booking_active_seat')) {
+      return res.status(400).json({ error: 'Seat is already booked on this trip' });
+    }
     next(err);
+  } finally {
+    if (connection) connection.release();
   }
 });
 
@@ -443,11 +545,73 @@ app.post('/api/cancel/:bookingId', async (req, res, next) => {
     return res.status(400).json({ error: 'bookingId must be a positive integer' });
   }
 
+  let connection;
+  let transactionStarted = false;
   try {
-    await pool.query('CALL Cancel_Bus_Ticket(?)', [bookingId]);
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    transactionStarted = true;
+
+    const [bookingTrip] = await connection.execute(
+      'SELECT trip_id FROM Booking WHERE booking_id = ?',
+      [bookingId]
+    );
+    if (!bookingTrip.length) {
+      await connection.rollback();
+      transactionStarted = false;
+      return res.status(404).json({ error: 'Booking not found' });
+    }
+
+    const [trips] = await connection.execute(`
+      SELECT trip.trip_id, bus.total_seats
+      FROM Trip AS trip
+      JOIN Bus AS bus ON bus.bus_id = trip.bus_id
+      WHERE trip.trip_id = ?
+      FOR UPDATE
+    `, [bookingTrip[0].trip_id]);
+    const [bookings] = await connection.execute(
+      'SELECT booking_status FROM Booking WHERE booking_id = ? FOR UPDATE',
+      [bookingId]
+    );
+    if (!bookings.length) {
+      await connection.rollback();
+      transactionStarted = false;
+      return res.status(404).json({ error: 'Booking not found' });
+    }
+
+    if (bookings[0].booking_status === 'Confirmed') {
+      await connection.execute(
+        `UPDATE Booking
+         SET booking_status = 'Cancelled'
+         WHERE booking_id = ? AND booking_status = 'Confirmed'`,
+        [bookingId]
+      );
+      await connection.execute(
+        'UPDATE Trip SET available_seats = LEAST(?, available_seats + 1) WHERE trip_id = ?',
+        [trips[0].total_seats, trips[0].trip_id]
+      );
+    }
+    await connection.execute(
+      `UPDATE Payment
+       SET payment_status = 'Refunded'
+       WHERE booking_id = ? AND payment_status = 'Completed'`,
+      [bookingId]
+    );
+
+    await connection.commit();
+    transactionStarted = false;
     res.json({ message: 'Bus ticket cancelled and payment refunded' });
   } catch (err) {
+    if (transactionStarted) {
+      try {
+        await connection.rollback();
+      } catch (rollbackError) {
+        console.error('Unable to rollback booking cancellation:', rollbackError.message);
+      }
+    }
     next(err);
+  } finally {
+    if (connection) connection.release();
   }
 });
 
