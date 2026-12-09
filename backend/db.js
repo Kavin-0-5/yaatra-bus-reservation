@@ -18,6 +18,7 @@ const pool = mysql.createPool({
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || 'bus_reservation_db',
+  ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true } : undefined,
   allowPublicKeyRetrieval,
   waitForConnections: true,
   connectionLimit: 10,

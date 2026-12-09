@@ -781,7 +781,9 @@ async function startServer() {
   return server;
 }
 
-if (require.main === module) {
+if (process.env.VERCEL) {
+  module.exports = app;
+} else if (require.main === module) {
   startServer().catch(async (err) => {
     console.error('Unable to start the bus reservation API:', err.message);
     await pool.end();

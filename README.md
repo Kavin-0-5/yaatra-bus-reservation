@@ -26,6 +26,11 @@ frontend/
   index.html
   styles.css
   app.js
+public/
+  index.html
+  styles.css
+  app.js
+vercel.json
 ```
 
 ## Database setup
@@ -151,6 +156,7 @@ Configuration keys:
 | `DB_USER` | MySQL user | `root` |
 | `DB_PASSWORD` | MySQL password | Empty if omitted; set it in `.env` |
 | `DB_NAME` | Database used by the pool | `bus_reservation_db` |
+| `DB_SSL` | Enable verified TLS for MySQL connections | `false` locally; set `true` for TLS-enabled hosted databases |
 | `ADMIN_PASSWORD` | Password for the Admin Analytics login | `admin123` in the local `.env`; replace before deployment |
 | `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` | MySQL authentication option for local development | `true` in the example; accepted only for loopback hosts |
 
@@ -163,6 +169,28 @@ Open the application at **http://localhost:3000**. Express serves the files in
 `frontend/` and the API from the same origin. The frontend derives its API
 origin from the page URL, so using `localhost` versus `127.0.0.1` does not
 cause a cross-origin request.
+
+## Vercel deployment
+
+The root `vercel.json` builds `backend/server.js` as a Node.js function,
+routes `/api/*` requests to it, and serves the copied assets from `public/`.
+The original `frontend/` directory remains the source for local development;
+copy its HTML, CSS, and JavaScript files into `public/` whenever the frontend
+changes.
+
+Import `Kavin-0-5/yaatra-bus-reservation` into Vercel with the repository root
+as the project root. Add these environment variables in the Vercel project
+settings:
+
+- `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME=bus_reservation_db`
+- `DB_SSL=true` when the hosted MySQL provider requires TLS
+- `ADMIN_PASSWORD` set to a strong, unique value
+
+The database must be reachable from Vercel's serverless runtime and accept its
+network connections. Do not enable `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` for a
+remote database. Vercel sets `VERCEL` for deployed functions; the backend
+exports its Express app in that environment and continues to call `app.listen`
+when started locally.
 
 ## API reference
 
